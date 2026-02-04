@@ -233,6 +233,31 @@ export default function GamePage() {
                     <p style={{ marginBottom: '2rem', fontFamily: 'var(--font-serif)' }}>
                         Questions Answered
                     </p>
+
+                    <div style={{ marginBottom: '2rem' }}>
+                        <button className="btn btn-secondary" onClick={() => {
+                            // Submit to leaderboard
+                            const userStr = localStorage.getItem('jq_user');
+                            if (userStr) {
+                                const user = JSON.parse(userStr);
+                                fetch('/api/leaderboard', {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                        name: user.profile?.name || user.email.split('@')[0],
+                                        score: score.correct * 100, // Simple scoring
+                                        country: user.profile?.country || '🏳️'
+                                    })
+                                })
+                                    .then(() => alert("Score submitted to Global Leaderboard!"))
+                                    .catch(() => alert("Could not submit score."));
+                            } else {
+                                alert("Login not found. Sign in to track rank.");
+                            }
+                        }}>
+                            Submit to Leaderboard 🏆
+                        </button>
+                    </div>
+
                     <button className="btn btn-primary" onClick={() => setGameState('SETUP')}>
                         Start New Session
                     </button>
