@@ -8,45 +8,82 @@ export default function GamePage() {
     const [timeLeft, setTimeLeft] = useState(0);
     const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
     const [sessionQuestions, setSessionQuestions] = useState<typeof questions>([]);
-    const [showSolution, setShowSolution] = useState(false);
+    const [userAnswer, setUserAnswer] = useState('');
+    const [feedback, setFeedback] = useState<'IDLE' | 'CORRECT' | 'INCORRECT' | 'REVEALED'>('IDLE');
+    const [score, setScore] = useState({ correct: 0, total: 0 });
 
     // Unique companies
     const companies = ['Any', ...Array.from(new Set(questions.map(q => q.category))).sort()];
 
     const startInterview = () => {
-        // Select 3 random questions based on filters
+        // Filter questions
         let pool = questions;
         if (config.company !== 'Any') {
             pool = pool.filter(q => q.category === config.company);
         }
-        // Shuffle and pick 3
-        const shuffled = [...pool].sort(() => 0.5 - Math.random());
-        const selected = shuffled.slice(0, 3);
 
-        setSessionQuestions(selected);
+        // Randomize ALL questions (no limit)
+        const shuffled = [...pool].sort(() => 0.5 - Math.random());
+
+        setSessionQuestions(shuffled);
         setCurrentQuestionIndex(0);
         setTimeLeft(config.duration); // Seconds per question
-        setShowSolution(false);
         setGameState('PLAYING');
+        setFeedback('IDLE');
+        setUserAnswer('');
+        setScore({ correct: 0, total: 0 });
+    };
+
+    const normalize = (str: string) => str.toLowerCase().replace(/[^a-z0-9.]/g, '');
+
+    const checkAnswer = () => {
+        const correct = sessionQuestions[currentQuestionIndex].answer || "";
+        const user = userAnswer;
+
+        // Basic normalization check
+        // We check if the user answer appears in the correct answer OR equality
+        if (normalize(correct) === normalize(user) || (user.length > 2 && normalize(correct).includes(normalize(user)))) {
+            setFeedback('CORRECT');
+            setScore(prev => ({ ...prev, correct: prev.correct + 1, total: prev.total + 1 }));
+        } else {
+            setFeedback('INCORRECT');
+            // We don't increment score yet, user can verify
+        }
+    };
+
+    const handleSelfGrade = (isCorrect: boolean) => {
+        if (isCorrect) {
+            setScore(prev => ({ ...prev, correct: prev.correct + 1, total: prev.total + 1 }));
+            setFeedback('CORRECT'); // Visually update
+        } else {
+            setScore(prev => ({ ...prev, total: prev.total + 1 }));
+        }
+        // Move next after short delay or manually? Let's verify then Show Next button.
+        setFeedback('REVEALED');
     };
 
     const nextQuestion = () => {
         if (currentQuestionIndex < sessionQuestions.length - 1) {
             setCurrentQuestionIndex(prev => prev + 1);
             setTimeLeft(config.duration);
-            setShowSolution(false);
+            setFeedback('IDLE');
+            setUserAnswer('');
         } else {
-            setGameState('REVIEW');
+            setGameState('REVIEW'); // End of pool
         }
+    };
+
+    const endGame = () => {
+        setGameState('REVIEW');
     };
 
     useEffect(() => {
         let timer: NodeJS.Timeout;
-        if (gameState === 'PLAYING' && timeLeft > 0) {
+        if (gameState === 'PLAYING' && timeLeft > 0 && feedback === 'IDLE') {
             timer = setInterval(() => setTimeLeft(prev => prev - 1), 1000);
         }
         return () => clearInterval(timer);
-    }, [gameState, timeLeft]);
+    }, [gameState, timeLeft, feedback]);
 
     const formatTime = (s: number) => {
         const m = Math.floor(s / 60);
@@ -91,7 +128,7 @@ export default function GamePage() {
                         Start Session
                     </button>
                     <p style={{ marginTop: '1rem', fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                        Note: 3 randomized questions will be presented.
+                        Note: Session continues until you choose to stop.
                     </p>
                 </div>
             )}
@@ -99,9 +136,14 @@ export default function GamePage() {
             {gameState === 'PLAYING' && sessionQuestions.length > 0 && (
                 <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '2rem', alignItems: 'center' }}>
-                        <div className="academic-tag">Question {currentQuestionIndex + 1} of {sessionQuestions.length}</div>
-                        <div style={{ fontSize: '1.5rem', fontFamily: 'var(--font-mono)', color: timeLeft < 30 ? '#A6341B' : 'var(--text-ink)' }}>
-                            {formatTime(timeLeft)}
+                        <div className="academic-tag">Question {currentQuestionIndex + 1}</div>
+                        <div style={{ display: 'flex', gap: '2rem', alignItems: 'center' }}>
+                            <div style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>
+                                Score: {score.correct}/{score.total}
+                            </div>
+                            <div style={{ fontSize: '1.5rem', fontFamily: 'var(--font-mono)', color: timeLeft < 30 ? '#A6341B' : 'var(--text-ink)' }}>
+                                {formatTime(timeLeft)}
+                            </div>
                         </div>
                     </div>
 
@@ -115,20 +157,67 @@ export default function GamePage() {
 
                         <div className="divider"></div>
 
-                        <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', marginTop: 'auto' }}>
-                            <button className="btn btn-secondary" onClick={() => setShowSolution(!showSolution)}>
-                                {showSolution ? 'Hide Solution' : 'Peek Solution'}
-                            </button>
-                            <button className="btn btn-primary" onClick={nextQuestion}>
-                                {currentQuestionIndex === sessionQuestions.length - 1 ? 'Finish' : 'Next Question →'}
-                            </button>
-                        </div>
+                        {/* Input Area */}
+                        {feedback === 'IDLE' ? (
+                            <div style={{ marginTop: '2rem' }}>
+                                <label style={{ marginBottom: '0.5rem', display: 'block' }}>Your Answer</label>
+                                <div style={{ display: 'flex', gap: '1rem' }}>
+                                    <input
+                                        type="text"
+                                        value={userAnswer}
+                                        onChange={(e) => setUserAnswer(e.target.value)}
+                                        placeholder="Type your answer here..."
+                                        style={{ flex: 1, padding: '0.75rem', borderRadius: '4px', border: '1px solid #CBD5E0' }}
+                                        onKeyDown={(e) => e.key === 'Enter' && checkAnswer()}
+                                    />
+                                    <button className="btn btn-primary" onClick={checkAnswer}>
+                                        Submit
+                                    </button>
+                                </div>
+                            </div>
+                        ) : (
+                            // Feedback Area
+                            <div style={{ marginTop: '2rem', padding: '1.5rem', background: '#F8FAFC', borderRadius: '8px' }}>
+                                <div style={{ marginBottom: '1rem', fontSize: '1.2rem', fontWeight: 600, color: feedback === 'CORRECT' ? 'green' : '#A6341B' }}>
+                                    {feedback === 'CORRECT' ? 'Correct!' : 'Incorrect / Check Solution'}
+                                </div>
 
-                        {showSolution && (
-                            <div className="math-block" style={{ marginTop: '2rem' }}>
-                                <strong>Answer:</strong> {sessionQuestions[currentQuestionIndex].answer}
+                                <div style={{ marginBottom: '1.5rem' }}>
+                                    <strong>Correct Answer:</strong> {sessionQuestions[currentQuestionIndex].answer} <br />
+                                    {sessionQuestions[currentQuestionIndex].explanation && (
+                                        <div style={{ marginTop: '0.5rem', color: 'var(--text-muted)' }}>
+                                            <strong>Explanation:</strong> {sessionQuestions[currentQuestionIndex].explanation}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {feedback === 'INCORRECT' && (
+                                    <div style={{ marginBottom: '1rem' }}>
+                                        <p style={{ fontSize: '0.9rem', marginBottom: '0.5rem' }}>My automated check might be wrong. Did you get it right?</p>
+                                        <div style={{ display: 'flex', gap: '1rem' }}>
+                                            <button className="btn btn-secondary" onClick={() => handleSelfGrade(true)} style={{ borderColor: 'green', color: 'green' }}>
+                                                Yes, I was right
+                                            </button>
+                                            <button className="btn btn-secondary" onClick={() => handleSelfGrade(false)} style={{ borderColor: '#A6341B', color: '#A6341B' }}>
+                                                No, I was wrong
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {(feedback === 'CORRECT' || feedback === 'REVEALED') && (
+                                    <button className="btn btn-primary" onClick={nextQuestion}>
+                                        Next Question →
+                                    </button>
+                                )}
                             </div>
                         )}
+
+                        <div style={{ marginTop: 'auto', paddingTop: '2rem', textAlign: 'center' }}>
+                            <button onClick={endGame} style={{ background: 'none', border: 'none', textDecoration: 'underline', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                                End Session
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}
@@ -136,11 +225,16 @@ export default function GamePage() {
             {gameState === 'REVIEW' && (
                 <div className="journal-panel" style={{ textAlign: 'center' }}>
                     <h2 style={{ marginBottom: '1.5rem' }}>Session Finished</h2>
+
+                    <div style={{ fontSize: '3rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--accent-primary)' }}>
+                        {score.correct} / {score.total}
+                    </div>
+
                     <p style={{ marginBottom: '2rem', fontFamily: 'var(--font-serif)' }}>
-                        You have completed the mock interview. Activity has been logged.
+                        Questions Answered
                     </p>
                     <button className="btn btn-primary" onClick={() => setGameState('SETUP')}>
-                        Back to Start
+                        Start New Session
                     </button>
                 </div>
             )}
