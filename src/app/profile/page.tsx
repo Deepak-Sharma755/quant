@@ -107,10 +107,50 @@ export default function ProfilePage() {
                         <Link href="/questions?filter=due" className="btn btn-primary" style={{ width: '100%' }}>Start Review</Link>
                     </div>
 
+
                     <div className="journal-panel">
                         <h3 className="meta-label">Total Learned</h3>
                         <div style={{ fontSize: '2rem', fontWeight: 700 }}>{totalLearned}</div>
                         <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>Questions mastered.</p>
+                    </div>
+
+                    <div className="journal-panel" style={{ marginTop: '2rem' }}>
+                        <h3 className="meta-label">Data Management</h3>
+                        <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
+                            Your data resides in your browser. Backup to keep it safe.
+                        </p>
+                        <button className="btn btn-secondary" style={{ width: '100%', marginBottom: '1rem' }} onClick={() => {
+                            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(user));
+                            const downloadAnchorNode = document.createElement('a');
+                            downloadAnchorNode.setAttribute("href", dataStr);
+                            downloadAnchorNode.setAttribute("download", "quant_prep_backup.json");
+                            document.body.appendChild(downloadAnchorNode);
+                            downloadAnchorNode.click();
+                            downloadAnchorNode.remove();
+                        }}>
+                            Download Backup
+                        </button>
+
+                        <label className="btn btn-secondary" style={{ width: '100%', display: 'block', textAlign: 'center', cursor: 'pointer' }}>
+                            Restore from File
+                            <input type="file" style={{ display: 'none' }} onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = (event) => {
+                                    try {
+                                        const json = JSON.parse(event.target?.result as string);
+                                        if (json.email) {
+                                            localStorage.setItem('jq_user', JSON.stringify(json));
+                                            window.location.reload();
+                                        } else {
+                                            alert("Invalid backup file.");
+                                        }
+                                    } catch (err) { alert("Error parsing file."); }
+                                };
+                                reader.readAsText(file);
+                            }} />
+                        </label>
                     </div>
                 </aside>
             </div>

@@ -26,6 +26,8 @@ export default function Navbar() {
                 <div style={{ display: 'flex', gap: '2.5rem', alignItems: 'center' }}>
                     <Link href="/questions" style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-muted)' }} className="font-sans">Library</Link>
                     <Link href="/games" style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-muted)' }} className="font-sans">Practice</Link>
+                    <Link href="/daily" style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-muted)' }} className="font-sans">Daily</Link>
+                    <Link href="/labs" style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-muted)' }} className="font-sans">Labs</Link>
                     <Link href="/profile" style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-muted)' }} className="font-sans">Profile</Link>
                 </div>
                 <div>
