@@ -1,15 +1,16 @@
-import { sql } from '@vercel/postgres';
 import { NextResponse } from 'next/server';
+import { supabase } from '@/lib/supabase';
 
 export async function POST(request: Request) {
     try {
         const { name, score, country } = await request.json();
         if (!name || typeof score !== 'number') throw new Error('Invalid data');
 
-        await sql`
-      INSERT INTO leaderboard (name, score, country, created_at)
-      VALUES (${name}, ${score}, ${country || '🇺🇳'}, NOW());
-    `;
+        const { error } = await supabase
+            .from('leaderboard')
+            .insert([{ name, score, country }]);
+
+        if (error) throw error;
 
         return NextResponse.json({ success: true });
     } catch (error) {
@@ -20,9 +21,18 @@ export async function POST(request: Request) {
 export async function GET() {
     try {
         // Get top 50
-        const { rows } = await sql`SELECT * FROM leaderboard ORDER BY score DESC LIMIT 50;`;
-        return NextResponse.json({ rows });
+        const { data, error } = await supabase
+            .from('leaderboard')
+            .select('*')
+            .order('score', { ascending: false })
+            .limit(50);
+
+        if (error) throw error;
+
+        return NextResponse.json({ rows: data });
     } catch (error) {
-        return NextResponse.json({ error }, { status: 500 });
+
+        // Fallback if supabase isn't configured yet so UI doesn't crash
+        return NextResponse.json({ rows: [] });
     }
 }
