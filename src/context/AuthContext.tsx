@@ -1,6 +1,8 @@
 "use client";
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { supabase } from '@/lib/supabase';
 
+// Reusing types roughly
 export type UserProfile = {
     officialEmail?: string;
     name?: string;
@@ -17,9 +19,10 @@ export type SRSData = {
     nextReview: string;
 };
 
+// Simplified User Object
 export type User = {
     email: string;
-    isLoggedIn: boolean;
+    id: string; // Supabase ID
     profile: UserProfile;
     activity?: { [date: string]: number };
     srs?: { [questionId: number]: SRSData };
@@ -27,7 +30,9 @@ export type User = {
 
 interface AuthContextType {
     user: User | null;
-    login: (email: string) => void;
+    loading: boolean;
+    loginWithEmail: (email: string) => Promise<any>; // Magic Link
+    verifyOtp: (email: string, token: string) => Promise<any>;
     logout: () => void;
     updateProfile: (data: UserProfile) => void;
     addActivity: (date: string) => void;
@@ -37,7 +42,9 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({
     user: null,
-    login: () => { },
+    loading: true,
+    loginWithEmail: async () => { },
+    verifyOtp: async () => { },
     logout: () => { },
     updateProfile: () => { },
     addActivity: () => { },
@@ -47,23 +54,66 @@ const AuthContext = createContext<AuthContextType>({
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const [user, setUser] = useState<User | null>(null);
+    const [loading, setLoading] = useState(true);
     const [profileCompletion, setProfileCompletion] = useState(0);
 
+    // Initial Load
     useEffect(() => {
-        const saved = localStorage.getItem('jq_user');
-        if (saved) {
-            setUser(JSON.parse(saved));
-        }
+        const init = async () => {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (session?.user) {
+                await fetchUserData(session.user.id, session.user.email!);
+            } else {
+                setLoading(false);
+            }
+
+            // Listen for auth changes
+            const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+                if (session?.user) {
+                    await fetchUserData(session.user.id, session.user.email!);
+                } else {
+                    setUser(null);
+                    setLoading(false);
+                }
+            });
+
+            return () => subscription.unsubscribe();
+        };
+        init();
     }, []);
 
-    useEffect(() => {
-        if (user) {
-            localStorage.setItem('jq_user', JSON.stringify(user));
-            calculateCompletion(user.profile);
+    const fetchUserData = async (userId: string, email: string) => {
+        // Fetch profile + data from 'profiles' table
+        const { data, error } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', userId)
+            .single();
+
+        if (data) {
+            const fullUser: User = {
+                id: userId,
+                email,
+                profile: data.profile || {},
+                activity: data.activity || {},
+                srs: data.srs || {},
+            };
+            setUser(fullUser);
+            calculateCompletion(fullUser.profile);
         } else {
-            setProfileCompletion(0);
+            // Create profile if missing
+            const newUser: User = {
+                id: userId,
+                email,
+                profile: {},
+                activity: {},
+                srs: {},
+            };
+            await supabase.from('profiles').insert([{ id: userId, email, profile: {}, activity: {}, srs: {} }]);
+            setUser(newUser);
         }
-    }, [user]);
+        setLoading(false);
+    };
 
     const calculateCompletion = (profile: UserProfile) => {
         const fields = ['officialEmail', 'name', 'country', 'age', 'university', 'status'];
@@ -71,19 +121,37 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setProfileCompletion(Math.round((filled.length / fields.length) * 100));
     };
 
-    const login = (email: string) => {
-        const newUser: User = {
-            email,
-            isLoggedIn: true,
-            profile: user?.profile || {}
-        };
-        setUser(newUser);
+    const loginWithEmail = async (email: string) => {
+        const { error } = await supabase.auth.signInWithOtp({ email });
+        return { error };
+    };
+
+    const verifyOtp = async (email: string, token: string) => {
+        const { data, error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
+        return { data, error };
+    };
+
+    const logout = async () => {
+        await supabase.auth.signOut();
+        setUser(null);
+    };
+
+    // Database Updaters (Debounced ideally, but direct for now)
+    const syncToDb = async (updatedUser: User) => {
+        if (!updatedUser) return;
+        await supabase.from('profiles').update({
+            profile: updatedUser.profile,
+            activity: updatedUser.activity,
+            srs: updatedUser.srs
+        }).eq('id', updatedUser.id);
     };
 
     const updateProfile = (data: Partial<UserProfile>) => {
         if (!user) return;
         const updated = { ...user, profile: { ...user.profile, ...data } };
         setUser(updated);
+        calculateCompletion(updated.profile);
+        syncToDb(updated);
     };
 
     const addActivity = (date: string) => {
@@ -96,22 +164,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             activity: { ...currentActivity, [today]: count + 1 }
         };
         setUser(updated);
+        syncToDb(updated);
     };
 
     const updateSRS = (questionId: number, quality: number) => {
-        // Simple SM-2 inspired logic
-        // Quality: 0-5
         if (!user) return;
         const srs = user.srs || {};
         const item = srs[questionId] || { interval: 0, repetitions: 0, ef: 2.5 };
-
         let interval, repetitions, ef;
 
         if (quality >= 3) {
             if (item.repetitions === 0) interval = 1;
             else if (item.repetitions === 1) interval = 6;
             else interval = Math.round(item.interval * item.ef);
-
             repetitions = item.repetitions + 1;
         } else {
             repetitions = 0;
@@ -128,24 +193,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             ...user,
             srs: {
                 ...srs,
-                [questionId]: {
-                    interval,
-                    repetitions,
-                    ef,
-                    nextReview: nextReview.toISOString()
-                }
+                [questionId]: { interval, repetitions, ef, nextReview: nextReview.toISOString() }
             }
         };
         setUser(updated);
-    };
-
-    const logout = () => {
-        setUser(null);
-        localStorage.removeItem('jq_user');
+        syncToDb(updated);
     };
 
     return (
-        <AuthContext.Provider value={{ user, login, logout, updateProfile, addActivity, updateSRS, profileCompletion }}>
+        <AuthContext.Provider value={{ user, loading, loginWithEmail, verifyOtp, logout, updateProfile, addActivity, updateSRS, profileCompletion }}>
             {children}
         </AuthContext.Provider>
     );
