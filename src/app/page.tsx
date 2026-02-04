@@ -21,8 +21,8 @@ export default function Home() {
           <Link href="/questions" className="btn btn-primary" style={{ padding: '1rem 2.5rem', fontSize: '1rem' }}>
             Start Practicing
           </Link>
-          <Link href="/game" className="btn btn-secondary" style={{ padding: '1rem 2.5rem', fontSize: '1rem' }}>
-            Mock Interview
+          <Link href="/games" className="btn btn-secondary" style={{ padding: '1rem 2.5rem', fontSize: '1rem' }}>
+            Training Modules
           </Link>
         </div>
       </section>
